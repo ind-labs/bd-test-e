@@ -1,0 +1,14 @@
+namespace bdtest.e.drip
+
+/// Org CI entry point. `preflight` and `release` are the org rules; anything else is a
+/// plain drip command run on the repository (`drip/.build/drip outdated`, ...).
+pub fn main() -> u8 {
+    provide { http.Client.Host, drip.proc.Runner.Live, drip.github.Transport.Live, OrgPredicate } {
+        let args = std.os.args()
+        if args.len() > 0 && args[0] == "preflight" { return drip.finish(try preflight()) }
+        if args.len() > 0 && args[0] == "release" { return drip.finish(try release()) }
+        let full: Vec<str> = ["-C", REPO_DIR]
+        for a in args { full.push(a.clone()) }
+        drip.run(full)
+    }
+}

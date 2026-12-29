@@ -1,1 +1,4 @@
 .blood/
+
+# drip/ org rules build output
+drip/.build/

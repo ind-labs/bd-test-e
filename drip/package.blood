@@ -1,0 +1,12 @@
+Package {
+    name: "bdtest.e.drip"
+    version: "0.1.0"
+    toolchain: "0.0.26"
+    entry: "bdtest.e.drip.main"
+    grants: [
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "tls"], caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
+    deps: [Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }, Dep { name: "drip", source: .Git { url: "https://github.com/ind-labs/blood-drip.git", tag: "v0.2.0", path: "pkg/drip" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }]
+}

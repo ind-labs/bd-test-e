@@ -1,0 +1,52 @@
+name: drip toolchain
+description: Blood toolchain (cached by version) and the org's drip/ binary (cached by content hash).
+inputs:
+  token:
+    description: Token that can read the private drip source (ind-labs/blood-drip) and act on the org repos.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Cache Blood
+      id: blood
+      uses: actions/cache@v4
+      with:
+        path: ~/.local/blood
+        key: blood-${{ env.BLOOD_VERSION }}
+    - name: Install Blood
+      if: steps.blood.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        curl -fsSL -o blood.tgz "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+        echo "$BLOOD_SHA256  blood.tgz" | sha256sum -c
+        mkdir -p "$HOME/.local/blood"
+        tar -xzf blood.tgz -C "$HOME/.local/blood"
+        rm blood.tgz
+    - shell: bash
+      run: echo "$HOME/.local/blood" >> "$GITHUB_PATH"
+    # The org rules change rarely: rebuild drip/ only when its sources, manifest or lock
+    # (which pins drip and http) change, or when Blood is upgraded.
+    # drip/ fetches drip from the private ind-labs/blood-drip; Blood fetches with git, so
+    # authenticate HTTPS git with the token (credential helper, never url rewriting).
+    - name: Git credentials
+      shell: bash
+      env:
+        DRIP_TOKEN: ${{ inputs.token }}
+      run: |
+        # shellcheck disable=SC2016 # $DRIP_TOKEN expands when git runs the helper
+        git config --global credential.https://github.com.helper '!f() { echo username=x-access-token; echo "password=$DRIP_TOKEN"; }; f'
+    - name: Cache drip/ binary
+      id: drip
+      uses: actions/cache@v4
+      with:
+        path: drip/.build/drip
+        key: drip-bin-${{ env.BLOOD_VERSION }}-${{ hashFiles('drip/package.blood', 'drip/package.lock', 'drip/src/**') }}
+    - name: Build drip/
+      if: steps.drip.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: drip
+      env:
+        DRIP_TOKEN: ${{ inputs.token }}
+      run: |
+        entry=$(sed -n 's/^    entry: "\(.*\)"$/\1/p' package.blood)
+        blood build "$entry" -o .build/drip

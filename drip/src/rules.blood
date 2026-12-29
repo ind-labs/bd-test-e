@@ -1,0 +1,210 @@
+namespace bdtest.e.drip
+
+// Org CI rules for the bd-test repositories, written in Blood on top of drip's
+// building blocks. These are the organization's rules, not drip's:
+//   - every pull request carries a level label: breaking/release -> major,
+//     feature -> minor, revision -> patch;
+//   - preflight: main is in a valid state (its version equals the latest tag), ordinary
+//     PRs leave `version` alone, the release PR carries exactly the computed target,
+//     and `drip check --no-snapshots` passes;
+//   - one release PR (`release/next`), rebuilt after every merge from all PRs merged
+//     since the last tag (release-plz style);
+//   - when it merges: tag, `drip update-self`, `drip propagate`, and carry its labels
+//     to the bump PRs drip opened (the origin repo's label is the source of truth);
+//   - auto-merge predicate: never auto-merge a major (breaking/release) upstream.
+// The drip/ package runs from inside drip/, with the repository at "..".
+
+pub const REPO_DIR: str = ".."
+pub const RELEASE_BRANCH: str = "release/next"
+pub const MAIN: str = "main"
+
+/// The release level a label stands for, if it is a level label.
+pub fn level_of(label: str) -> Option<drip.release.Level> {
+    if label == "breaking" || label == "release" { return .Some(.Major) }
+    if label == "feature" { return .Some(.Minor) }
+    if label == "revision" { return .Some(.Patch) }
+    .None
+}
+
+/// Level labels among `labels`, deduplicated, in first-seen order.
+pub fn level_labels(labels: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in labels {
+        if level_of(l).is_some() && !out.contains(l) { out.push(l.clone()) }
+    }
+    out
+}
+
+/// The highest level among `labels`, if any is a level label.
+pub fn max_level(labels: [str]) -> Option<drip.release.Level> {
+    let best: Option<drip.release.Level> = .None
+    for l in labels {
+        if level_of(l) is .Some(v) {
+            best = if best is .Some(b) { .Some(drip.release.Level.max(b, v)) } else { .Some(v) }
+        }
+    }
+    best
+}
+
+/// Auto-merge predicate: an upstream release labelled breaking or release waits for review.
+pub layer OrgPredicate: drip.predicate.Predicate {
+    fn allows(i: drip.predicate.Input) -> bool fails { drip.Error } {
+        let labels = i.facts.get("upstream_labels") ?? ""
+        for l in labels.split(",") {
+            let t = l.trim()
+            if t == "breaking" || t == "release" { return false }
+        }
+        true
+    }
+}
+
+priv fn repo() -> drip.github.Repo needs { std.sys.Env, std.sys.Fs } fails { drip.Error } {
+    let cfg = drip.config.load(REPO_DIR, drip.config.Overrides {})?
+    let token = drip.github.token_from_env(cfg)?
+    drip.github.Repo { api: cfg.provider.api.clone(), token, slug: drip.ci.repository()? }
+}
+
+priv fn latest() -> str needs { drip.proc.Runner } fails { drip.Error } {
+    let v = drip.release.latest_tag(REPO_DIR)?
+    if v is .Some(x) { x.text() } else { "0.0.0" }
+}
+
+priv fn tag_exists(tag: str) -> bool needs { drip.proc.Runner } {
+    let r = try drip.proc.git(REPO_DIR, ["rev-parse", "-q", "--verify", "refs/tags/$tag"])
+    r.is_ok()
+}
+
+/// What the next release would be: target version, level labels and PR numbers of
+/// everything merged since v<last> up to `head` (release PRs excluded).
+pub struct Next {
+    target: str
+    labels: Vec<str>
+    prs: Vec<u64>
+}
+
+priv fn next_release(r: drip.github.Repo, last: str, head: str) -> Next needs { drip.github.Transport } fails { drip.Error } {
+    let prs = drip.github.prs_merged_between(r, "v$last", head)?
+    let all: Vec<str> = []
+    let numbers: Vec<u64> = []
+    for p in prs {
+        if p.head_ref == RELEASE_BRANCH { continue }
+        numbers.push(p.number)
+        for l in p.labels { all.push(l.clone()) }
+    }
+    let labels = level_labels(all)
+    let level = max_level(labels) ?? drip.release.Level.Patch
+    let .Some(base) = drip.vsource.Version.parse(last) else {
+        fail drip.Error.new(.Version, "latest release $last is not a version")
+    }
+    Next { target: drip.release.bump(base, level).text(), labels, prs: numbers }
+}
+
+/// Pull requests: label present, main valid, version rules, no drift or snapshots.
+pub fn preflight() -> str needs { drip.proc.Runner, drip.github.Transport, std.sys.Env, std.sys.Fs } fails { drip.Error } {
+    let ev = drip.ci.event()?
+    let .PullRequest { number, base_ref, head_ref, .. } = ev else {
+        fail drip.Error.new(.Usage, "preflight runs on pull_request events")
+    }
+    let r = repo()?
+    let labels = level_labels(drip.github.labels_of_pr(r, number)?)
+    if labels.is_empty() {
+        fail drip.Error.new(.Check, "pull request #$number has no level label: add one of breaking, release, feature, revision")
+    }
+    let _ = drip.proc.git(REPO_DIR, ["fetch", "-q", "--tags", "--force", "origin", base_ref.clone()])?
+    let last = latest()?
+    let base = drip.release.version_at(REPO_DIR, "origin/$base_ref")?
+    let head = drip.release.version_at(REPO_DIR, "HEAD")?
+    if base != last {
+        fail drip.Error.new(.Check, "$base_ref is at $base but the latest release is v$last: a release is in flight; re-run once it lands")
+    }
+    if head_ref == RELEASE_BRANCH {
+        let n = next_release(r, last, base_ref)?
+        if head != n.target {
+            fail drip.Error.new(.Check, "release PR must set version ${n.target} (found $head)")
+        }
+    } else if head != base {
+        fail drip.Error.new(.Check, "do not change version in a pull request (CI sets it on release): $base -> $head")
+    }
+    drip.check.require(REPO_DIR, drip.check.Options { no_snapshots: true })?
+    "preflight ok: #$number (${std.text.join(labels, ", ")}), $base_ref at v$last"
+}
+
+@derive(std.Json)
+priv struct Propagated {
+    data: Vec<PropagatedItem> = []
+}
+
+@derive(std.Json)
+priv struct PropagatedItem {
+    action: str
+    repo: str
+    url: Option<str>
+}
+
+/// Release PR merged: tag it, publish the record, propagate, carry labels downstream.
+priv fn publish(r: drip.github.Repo, pr: drip.github.PrInfo) -> str needs { drip.proc.Runner, drip.predicate.Predicate, drip.github.Transport, http.Client, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { drip.Error } {
+    let version = drip.release.version_at(REPO_DIR, "HEAD")?
+    let tag = "v$version"
+    let out = ""
+    if tag_exists(tag) {
+        out.push("$tag already tagged\n")
+    } else {
+        drip.release.tag_and_push(REPO_DIR, tag, tag)?
+        out.push("released $tag\n")
+    }
+    let up = drip.execute(["-C", REPO_DIR, "update-self"])
+    if up.code != 0 { fail drip.Error.new(.Check, "update-self failed: ${up.stderr.trim()}") }
+    out.push(up.stdout)
+    let p = drip.execute(["-C", REPO_DIR, "--json", "propagate"])
+    if p.code != 0 { fail drip.Error.new(.Check, "propagate failed: ${p.stdout.trim()} ${p.stderr.trim()}") }
+    let items = try { std.json.decode<Propagated>(p.stdout)? } catch {
+        std.json.Bad { .. } => fail drip.Error.new(.Manifest, "cannot read propagate output: ${p.stdout.trim()}"),
+    }
+    let labels = level_labels(pr.labels)
+    for it in items.data {
+        if it.action == "opened" && it.url is .Some(u) {
+            drip.github.add_labels_to_url(r, u, labels)?
+            out.push("opened ${it.repo} $u, labelled ${std.text.join(labels, ", ")}\n")
+        } else {
+            out.push("${it.action} ${it.repo}\n")
+        }
+    }
+    if items.data.is_empty() { out.push("nothing to propagate\n") }
+    out
+}
+
+/// Ordinary merge: rebuild release/next from everything merged since the last tag.
+priv fn prepare(r: drip.github.Repo, sha: str, api: str) -> str needs { drip.proc.Runner, drip.github.Transport, std.sys.Fs } fails { drip.Error } {
+    let last = latest()?
+    let current = drip.release.version_at(REPO_DIR, "HEAD")?
+    if current != last {
+        fail drip.Error.new(.Check, "main is at $current but the latest release is v$last; fix main before releasing")
+    }
+    let n = next_release(r, last, sha)?
+    if tag_exists("v${n.target}") { return "v${n.target} already released" }
+    drip.release.reset_branch_to(REPO_DIR, RELEASE_BRANCH, sha)?
+    drip.release.set_version(REPO_DIR, n.target)?
+    let _ = drip.release.commit(REPO_DIR, ["package.blood"], "release v${n.target}")?
+    drip.release.force_push(REPO_DIR, RELEASE_BRANCH)?
+    let refs: Vec<str> = []
+    for x in n.prs { refs.push("#$x") }
+    let body = "Release v${n.target} (${std.text.join(n.labels, ", ")}) of everything merged since v$last: ${std.text.join(refs, ", ")}.\n\nRebuilt by CI after each merge; merging it tags v${n.target}, publishes and propagates."
+    let pr = drip.github.upsert_pr(r, drip.github.PrSpec { head: RELEASE_BRANCH, base: MAIN, title: "release v${n.target}", body, labels: n.labels.clone() })?
+    let _ = drip.github.enable_auto_merge(api, r.token, pr.node_id)?
+    "release PR ${pr.url}: v$last -> v${n.target} (${std.text.join(n.labels, ", ")})"
+}
+
+/// Push to main: open/refresh the release PR, or publish when the release PR merged.
+pub fn release() -> str needs { drip.proc.Runner, drip.predicate.Predicate, drip.github.Transport, http.Client, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { drip.Error } {
+    let ev = drip.ci.event()?
+    let .Push { sha, .. } = ev else { fail drip.Error.new(.Usage, "release runs on push events") }
+    let r = repo()?
+    let cfg = drip.config.load(REPO_DIR, drip.config.Overrides {})?
+    let _ = drip.proc.git(REPO_DIR, ["fetch", "-q", "--tags", "--force", "origin"])?
+    let .Some(pr) = drip.github.pr_of_commit(r, sha)? else {
+        return "direct push (no merged pull request): no release"
+    }
+    if !pr.merged { return "commit not from a merged pull request: no release" }
+    if pr.head_ref == RELEASE_BRANCH { return publish(r, pr)? }
+    prepare(r, sha, cfg.provider.api)?
+}

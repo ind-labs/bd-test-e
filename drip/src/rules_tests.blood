@@ -1,0 +1,29 @@
+namespace bdtest.e.drip
+
+test "labels map to levels" {
+    assert level_of("breaking") == .Some(drip.release.Level.Major)
+    assert level_of("release") == .Some(drip.release.Level.Major)
+    assert level_of("feature") == .Some(drip.release.Level.Minor)
+    assert level_of("revision") == .Some(drip.release.Level.Patch)
+    assert level_of("bug").is_none()
+}
+
+test "level labels and the highest level" {
+    assert level_labels(["bug", "feature", "revision", "feature"]) == ["feature", "revision"]
+    assert max_level(["revision", "feature"]) == .Some(drip.release.Level.Minor)
+    assert max_level(["revision", "breaking"]) == .Some(drip.release.Level.Major)
+    assert max_level(["bug"]).is_none()
+}
+
+test "predicate withholds auto-merge for major upstreams" {
+    provide { OrgPredicate } {
+        let f = drip.predicate.Facts.empty()
+        f.set("upstream_labels", "feature")
+        let ok = drip.predicate.Input { repo: "x", dependency: "a", from_version: "1.0.0", to_version: "1.1.0", upstream_tag: "v1.1.0", upstream_sha: "s", facts: f }
+        assert drip.predicate.Predicate.allows(ok)?
+        let g = drip.predicate.Facts.empty()
+        g.set("upstream_labels", "revision, breaking")
+        let no = drip.predicate.Input { repo: "x", dependency: "a", from_version: "1.0.0", to_version: "2.0.0", upstream_tag: "v2.0.0", upstream_sha: "s", facts: g }
+        assert !drip.predicate.Predicate.allows(no)?
+    }
+}

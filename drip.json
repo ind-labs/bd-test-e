@@ -1,5 +1,20 @@
 {
-  "metadata": { "url": "https://github.com/ind-labs/bd-test-metadata.git", "branch": "main" },
-  "provider": { "type": "github", "token_env": "DRIP_TOKEN" },
-  "auto_merge": { "enabled": true, "predicate": "./ci/drip-predicate.sh", "facts": ["upstream_labels"] }
+  "metadata": {
+    "url": "https://github.com/ind-labs/bd-test-metadata.git",
+    "branch": "main"
+  },
+  "provider": {
+    "type": "github",
+    "token_env": "DRIP_TOKEN"
+  },
+  "dependencies": {
+    "bdtest.c": "0.1.3",
+    "bdtest.d": "0.1.1"
+  },
+  "auto_merge": {
+    "enabled": true,
+    "facts": [
+      "upstream_labels"
+    ]
+  }
 }

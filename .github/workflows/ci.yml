@@ -9,31 +9,28 @@ on:
 env:
   BLOOD_VERSION: 0.0.26
   BLOOD_SHA256: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
-  DRIP_VERSION: 0.1.0
 
 jobs:
-  # Required check. On pull requests it first verifies main is in a valid target state
-  # (ci/release.sh preflight), so a failing preflight fails the check itself.
+  # Required check. Builds the org rules (drip/) once per content hash, runs preflight on
+  # pull requests (label, valid main, version rules, no drift/snapshots), then the tests.
   test:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: sh ci/install.sh
-      - name: Preflight (valid target state)
+      - uses: ./.github/actions/drip
+        with:
+          token: ${{ secrets.DRIP_TOKEN }}
+      - name: Preflight
         if: github.event_name == 'pull_request'
+        working-directory: drip
         env:
-          GH_TOKEN: ${{ github.token }}
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_REF: ${{ github.head_ref }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: sh ci/release.sh preflight
+          DRIP_TOKEN: ${{ secrets.DRIP_TOKEN }}
+        run: ./.build/drip preflight
       - run: blood test
 
-  # After a merge: open the release PR (ordinary merge) or tag + publish + propagate
-  # (release PR merge). Serialized per repository so concurrent merges cannot race for a
-  # version. Uses DRIP_TOKEN so the release and bump PRs it opens run CI.
+  # After a merge: rebuild release/next, or (release PR merged) tag + publish + propagate.
   release:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -46,14 +43,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: sh ci/install.sh
+      - uses: ./.github/actions/drip
+        with:
+          token: ${{ secrets.DRIP_TOKEN }}
       - name: Release
+        working-directory: drip
         env:
-          GH_TOKEN: ${{ secrets.DRIP_TOKEN }}
           DRIP_TOKEN: ${{ secrets.DRIP_TOKEN }}
         run: |
-          # Authenticate HTTPS git with the token through a credential helper. Never
-          # rewrite urls (insteadOf): drip would record the rewritten url, token included.
-          # shellcheck disable=SC2016 # $DRIP_TOKEN expands when git runs the helper
-          git config --global credential.https://github.com.helper '!f() { echo username=x-access-token; echo "password=$DRIP_TOKEN"; }; f'
-          sh ci/release.sh release
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ./.build/drip release
