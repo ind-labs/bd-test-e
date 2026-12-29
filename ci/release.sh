@@ -18,6 +18,13 @@ if git tag --points-at HEAD | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
     echo "HEAD is already released"; exit 0
 fi
 
+# A release commit on top of HEAD (see below) already released this merge.
+for t in $(git tag --list 'v[0-9]*.[0-9]*.[0-9]*'); do
+    if [ "$(git rev-parse -q --verify "$t^{commit}^" 2>/dev/null)" = "$(git rev-parse HEAD)" ]; then
+        echo "HEAD is already released as $t"; exit 0
+    fi
+done
+
 prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq 'length')
 if [ "$prs" = "0" ]; then
     echo "direct push (no merged pull request): no release"; exit 0

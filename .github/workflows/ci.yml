@@ -66,7 +66,9 @@ jobs:
         env:
           DRIP_TOKEN: ${{ secrets.DRIP_TOKEN }}
         run: |
-          # drip.json and the metadata records use SSH urls; CI has no SSH key.
+          # Records and drip.json hold SSH or HTTPS urls; CI has no SSH key, so both go
+          # through HTTPS with the token.
           git config --global url."https://x-access-token:${DRIP_TOKEN}@github.com/".insteadOf "git@github.com:"
+          git config --global --add url."https://x-access-token:${DRIP_TOKEN}@github.com/".insteadOf "https://github.com/"
           drip update-self
           drip propagate
