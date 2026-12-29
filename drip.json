@@ -5,7 +5,8 @@
   },
   "provider": {
     "type": "github",
-    "token_env": "DRIP_TOKEN"
+    "token_env": "DRIP_TOKEN",
+    "allow_private_addresses": true
   },
   "dependencies": {
     "bdtest.c": "0.1.4",

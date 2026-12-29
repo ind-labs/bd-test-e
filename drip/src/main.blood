@@ -4,20 +4,14 @@ namespace bdtest.e.drip
 /// plain drip command run on the repository (`drip/.build/drip outdated`, ...).
 pub fn main() -> u8 {
     provide { http.Client.Host, drip.proc.Runner.Live, OrgPredicate } {
-        // Some GitHub-hosted runners serve api.github.com through a runner-local proxy
-        // (it resolves to 127.0.0.2). Blood's client refuses private addresses unless told
-        // otherwise, so CI opts in with DRIP_HTTP_ALLOW_PRIVATE=1; elsewhere it stays off.
-        if (std.sys.Env.var("DRIP_HTTP_ALLOW_PRIVATE") ?? "") == "1" {
-            provide { http.Client = http.ClientFetch(http.ClientFetchConfig { allow_private_ips: true }) } {
-                provide { drip.github.Transport.Live } { dispatch() }
-            }
-        } else {
-            provide { drip.github.Transport.Live } { dispatch() }
-        }
+        // The forge client policy comes from drip.json (provider.allow_private_addresses).
+        let cfg = try drip.config.load(REPO_DIR, drip.config.Overrides {})
+        let allow = if cfg is .Ok(c) { c.provider.allow_private_addresses } else { false }
+        provide { drip.github.Transport.Fetch(allow) } { dispatch() }
     }
 }
 
-priv fn dispatch() -> u8 needs { drip.proc.Runner, drip.predicate.Predicate, drip.github.Transport, http.Client, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
+priv fn dispatch() -> u8 needs { drip.proc.Runner, drip.predicate.Predicate, drip.github.Transport, http.HostLookup, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let args = std.os.args()
     if args.len() > 0 && args[0] == "preflight" { return drip.finish(try preflight()) }
     if args.len() > 0 && args[0] == "release" { return drip.finish(try release()) }

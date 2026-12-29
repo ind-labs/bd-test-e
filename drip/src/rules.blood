@@ -142,7 +142,7 @@ priv struct PropagatedItem {
 }
 
 /// Release PR merged: tag it, publish the record, propagate, carry labels downstream.
-priv fn publish(r: drip.github.Repo, pr: drip.github.PrInfo) -> str needs { drip.proc.Runner, drip.predicate.Predicate, drip.github.Transport, http.Client, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { drip.Error } {
+priv fn publish(r: drip.github.Repo, pr: drip.github.PrInfo) -> str needs { drip.proc.Runner, drip.predicate.Predicate, drip.github.Transport, http.HostLookup, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { drip.Error } {
     let version = drip.release.version_at(REPO_DIR, "HEAD")?
     let tag = "v$version"
     let out = ""
@@ -195,7 +195,7 @@ priv fn prepare(r: drip.github.Repo, sha: str, api: str) -> str needs { drip.pro
 }
 
 /// Push to main: open/refresh the release PR, or publish when the release PR merged.
-pub fn release() -> str needs { drip.proc.Runner, drip.predicate.Predicate, drip.github.Transport, http.Client, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { drip.Error } {
+pub fn release() -> str needs { drip.proc.Runner, drip.predicate.Predicate, drip.github.Transport, http.HostLookup, std.sys.Net, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { drip.Error } {
     let ev = drip.ci.event()?
     let .Push { sha, .. } = ev else { fail drip.Error.new(.Usage, "release runs on push events") }
     let r = repo()?

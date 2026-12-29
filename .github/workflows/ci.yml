@@ -9,9 +9,6 @@ on:
 env:
   BLOOD_VERSION: 0.0.26
   BLOOD_SHA256: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
-  # Some GitHub-hosted runners serve api.github.com through a runner-local proxy that
-  # resolves to 127.0.0.2; let drip's HTTP client use it (see drip/src/main.blood).
-  DRIP_HTTP_ALLOW_PRIVATE: "1"
 
 jobs:
   # Required check. Builds the org rules (drip/) once per content hash, runs preflight on
