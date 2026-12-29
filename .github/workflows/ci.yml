@@ -66,7 +66,9 @@ jobs:
         env:
           DRIP_TOKEN: ${{ secrets.DRIP_TOKEN }}
         run: |
-          # drip.json and the records use HTTPS urls; authenticate them with the token.
-          git config --global url."https://x-access-token:${DRIP_TOKEN}@github.com/".insteadOf "https://github.com/"
+          # Authenticate HTTPS git with the token through a credential helper. Never
+          # rewrite urls (insteadOf): drip would record the rewritten url, token included.
+          # shellcheck disable=SC2016 # $DRIP_TOKEN expands when git runs the helper
+          git config --global credential.https://github.com.helper '!f() { echo username=x-access-token; echo "password=$DRIP_TOKEN"; }; f'
           drip update-self
           drip propagate

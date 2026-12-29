@@ -15,13 +15,20 @@ git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git fetch -q --tags --force
 
 if git tag --points-at HEAD | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-    echo "HEAD is already released"; exit 0
+    t=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+    echo "HEAD is already released as $t"
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "tag=$t" >> "$GITHUB_OUTPUT"; fi
+    exit 0
 fi
 
 # A release commit on top of HEAD (see below) already released this merge.
 for t in $(git tag --list 'v[0-9]*.[0-9]*.[0-9]*'); do
     if [ "$(git rev-parse -q --verify "$t^{commit}^" 2>/dev/null)" = "$(git rev-parse HEAD)" ]; then
-        echo "HEAD is already released as $t"; exit 0
+        # Re-run of an already released merge: continue from its tag.
+        git checkout -q "$t"
+        echo "HEAD is already released as $t"
+        if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "tag=$t" >> "$GITHUB_OUTPUT"; fi
+        exit 0
     fi
 done
 
