@@ -1,7 +1,8 @@
 #!/bin/sh
 # Org release rules (not drip's). Three entry points:
 #
-#   preflight  (pull requests) main must be in a valid state before anything merges:
+#   preflight  (pull requests) the PR must carry a level label, and main must be in a
+#              valid state before anything merges:
 #              main's version equals the latest release tag, ordinary PRs leave `version`
 #              alone, a release/vX PR carries exactly X (newer than the latest tag), and
 #              `drip check --no-snapshots` passes.
@@ -57,7 +58,14 @@ bot_identity() {
 }
 
 preflight() {
-    : "${BASE_REF:?}" "${HEAD_REF:?}"
+    : "${BASE_REF:?}" "${HEAD_REF:?}" "${PR_NUMBER:?}"
+    # Every pull request must carry a level label (the origin of the release level).
+    pr_labels=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq '.[].name' | tr '\n' ' ')
+    found=""
+    for l in $pr_labels; do
+        case " $LEVEL_LABELS " in *" $l "*) found="$found $l" ;; esac
+    done
+    [ -n "$found" ] || fail "pull request #$PR_NUMBER has no level label: add one of: $LEVEL_LABELS"
     git fetch -q --tags --force origin "$BASE_REF"
     last=$(latest_release)
     base=$(git show "origin/$BASE_REF:package.blood" | manifest_version)
