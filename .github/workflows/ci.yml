@@ -17,3 +17,18 @@ jobs:
           echo "$HOME/.local/blood" >> "$GITHUB_PATH"
       - run: blood --version
       - run: blood test
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tag the next version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh ci/release.sh
