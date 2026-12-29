@@ -1,72 +1,160 @@
 #!/bin/sh
-# Org release rule (not drip's): after a pull request merges into main and CI passes,
-# tag the next version.
+# Org release rules (not drip's). Three entry points:
 #
-# - Only merges of a pull request release; direct pushes to main do not.
-# - If the PR raised `version` in package.blood above the last tag, that commit is tagged.
-# - Otherwise the merged PR's labels choose the bump: breaking/release -> major,
-#   feature -> minor, revision or none -> patch (drip bump PRs carry no labels).
-#   The bump is committed on top of the merge commit and only the tag is pushed, so the
-#   protected main branch is never written by CI; the next release starts from the tag.
+#   preflight  (pull requests) main must be in a valid state before anything merges:
+#              main's version equals the latest release tag, ordinary PRs leave `version`
+#              alone, a release/vX PR carries exactly X (newer than the latest tag), and
+#              `drip check --no-snapshots` passes.
+#   release    (push to main) after an ordinary merge: collect the level labels of every
+#              PR merged into it (bump PRs carry their upstream's label), compute the next
+#              version from the latest tag, and open release/vX (version bump only, labelled,
+#              auto-merge). After a release/vX merge: tag it, `drip update-self`,
+#              `drip propagate`, and label the opened bump PRs with this release's labels so
+#              the origin repo's label carries downstream.
+#
+# Levels: breaking/release -> major, feature -> minor, revision or none -> patch.
 set -eu
 
-git config user.name "github-actions[bot]"
-git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-git fetch -q --tags --force
+LEVEL_LABELS="breaking release feature revision"
+RELEASE_PREFIX="release/v"
 
-if git tag --points-at HEAD | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-    t=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
-    echo "HEAD is already released as $t"
-    if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "tag=$t" >> "$GITHUB_OUTPUT"; fi
-    exit 0
-fi
-
-# A release commit on top of HEAD (see below) already released this merge.
-for t in $(git tag --list 'v[0-9]*.[0-9]*.[0-9]*'); do
-    if [ "$(git rev-parse -q --verify "$t^{commit}^" 2>/dev/null)" = "$(git rev-parse HEAD)" ]; then
-        # Re-run of an already released merge: continue from its tag.
-        git checkout -q "$t"
-        echo "HEAD is already released as $t"
-        if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "tag=$t" >> "$GITHUB_OUTPUT"; fi
-        exit 0
-    fi
-done
-
-prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq 'length')
-if [ "$prs" = "0" ]; then
-    echo "direct push (no merged pull request): no release"; exit 0
-fi
-labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].labels[].name')
-
-last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
-last=${last#v}
-[ -n "$last" ] || last=0.0.0
-current=$(sed -n 's/^    version: "\([0-9][0-9.]*\)"$/\1/p' package.blood | head -n 1)
-
-newest=$(printf '%s\n%s\n' "$last" "$current" | sort -V | tail -n 1)
-if [ "$current" != "$last" ] && [ "$newest" = "$current" ]; then
-    next=$current
-    echo "package.blood already at $next"
-else
-    level=patch
-    for l in $labels; do
+fail() { echo "release: $*" >&2; exit 1; }
+manifest_version() { sed -n 's/^    version: "\([0-9][0-9.]*\)"$/\1/p' | head -n 1; }
+latest_release() {
+    v=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+    v=${v#v}
+    echo "${v:-0.0.0}"
+}
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
+level_labels() { # keep level labels only, deduplicated; none -> revision
+    out=""
+    for l in $1; do
+        case " $LEVEL_LABELS " in *" $l "*) case " $out " in *" $l "*) ;; *) out="$out $l" ;; esac ;; esac
+    done
+    echo "${out:- revision}" | sed 's/^ //'
+}
+level_of() {
+    level="patch"
+    for l in $1; do
         case "$l" in
             breaking|release) level=major ;;
             feature) [ "$level" = major ] || level=minor ;;
         esac
     done
-    major=${last%%.*}; rest=${last#*.}; minor=${rest%%.*}; patch=${rest#*.}
-    case "$level" in
-        major) next="$((major + 1)).0.0" ;;
-        minor) next="$major.$((minor + 1)).0" ;;
-        patch) next="$major.$minor.$((patch + 1))" ;;
+    echo "$level"
+}
+bump() { # version level
+    major=${1%%.*}; rest=${1#*.}; minor=${rest%%.*}; patch=${rest#*.}
+    case "$2" in
+        major) echo "$((major + 1)).0.0" ;;
+        minor) echo "$major.$((minor + 1)).0" ;;
+        *) echo "$major.$minor.$((patch + 1))" ;;
     esac
-    echo "labels: ${labels:-none} -> $level bump $last -> $next"
-    sed -i "s/^    version: \"[0-9][0-9.]*\"$/    version: \"$next\"/" package.blood
-    git commit -q -am "release v$next"
-fi
+}
+bot_identity() {
+    git config user.name "github-actions[bot]"
+    git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+}
 
-git tag -a "v$next" -m "v$next"
-git push -q origin "v$next"
-echo "released v$next"
-if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "tag=v$next" >> "$GITHUB_OUTPUT"; fi
+preflight() {
+    : "${BASE_REF:?}" "${HEAD_REF:?}"
+    git fetch -q --tags --force origin "$BASE_REF"
+    last=$(latest_release)
+    base=$(git show "origin/$BASE_REF:package.blood" | manifest_version)
+    head=$(manifest_version < package.blood)
+    [ "$base" = "$last" ] || fail "$BASE_REF is at $base but the latest release is v$last: a release is in flight (or $BASE_REF was edited); re-run once it lands"
+    case "$HEAD_REF" in
+        "$RELEASE_PREFIX"*)
+            want=${HEAD_REF#"$RELEASE_PREFIX"}
+            [ "$head" = "$want" ] || fail "release branch $HEAD_REF must set version $want (found $head)"
+            newer "$head" "$last" || fail "release $head is not newer than v$last"
+            ;;
+        *)
+            [ "$head" = "$base" ] || fail "do not change version in a pull request (CI sets it on release): $base -> $head"
+            ;;
+    esac
+    drip check --no-snapshots
+    echo "preflight ok: $BASE_REF at v$last"
+}
+
+merged_pr() { # "<number> <head ref>" of the PR merged as HEAD, or empty
+    gh api "repos/$GITHUB_REPOSITORY/commits/$(git rev-parse HEAD)/pulls" \
+        --jq '[.[] | select(.merged_at != null)] | first | select(. != null) | "\(.number) \(.head.ref)"'
+}
+
+collect_labels() { # labels of every PR whose commits came in with this merge
+    commits=$(git rev-list "HEAD^1..HEAD" 2>/dev/null || git rev-parse HEAD)
+    all=""
+    for c in $commits; do
+        all="$all $(gh api "repos/$GITHUB_REPOSITORY/commits/$c/pulls" --jq '.[].labels[].name' | tr '\n' ' ')"
+    done
+    level_labels "$all"
+}
+
+prepare() { # $1 = merged PR number
+    last=$(latest_release)
+    current=$(manifest_version < package.blood)
+    [ "$current" = "$last" ] || fail "main is at $current but the latest release is v$last; fix main before releasing"
+    labels=$(collect_labels)
+    level=$(level_of "$labels")
+    target=$(bump "$last" "$level")
+    branch="$RELEASE_PREFIX$target"
+    # Race guards: another release job (or a re-run) may already own this version.
+    if git rev-parse -q --verify "refs/tags/v$target" >/dev/null; then echo "v$target already released"; exit 0; fi
+    if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then echo "$branch already open"; exit 0; fi
+    echo "labels: $labels -> $level: v$last -> v$target"
+    bot_identity
+    git checkout -q -b "$branch"
+    sed -i "s/^    version: \"[0-9][0-9.]*\"$/    version: \"$target\"/" package.blood
+    git commit -q -am "release v$target"
+    git push -q origin "$branch"
+    flags=""
+    for l in $labels; do flags="$flags --label $l"; done
+    # shellcheck disable=SC2086
+    gh pr create --head "$branch" --base main --title "release v$target" \
+        --body "Release v$target ($level) for #$1. Labels: $labels." $flags
+    gh pr merge "$branch" --auto --merge
+    echo "opened release PR for v$target"
+}
+
+publish() { # $1 = release PR number
+    version=$(manifest_version < package.blood)
+    tag="v$version"
+    labels=$(level_labels "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$1" --jq '.labels[].name' | tr '\n' ' ')")
+    if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+        echo "$tag already tagged"
+    else
+        bot_identity
+        git tag -a "$tag" -m "$tag"
+        git push -q origin "$tag"
+        echo "released $tag"
+    fi
+    drip update-self
+    out=$(drip --json propagate)
+    echo "$out" | jq -r '.data[] | "\(.action) \(.repo) \(.url // .reason // "")"'
+    for url in $(echo "$out" | jq -r '.data[] | select(.action == "opened") | .url'); do
+        flags=""
+        for l in $labels; do flags="$flags --add-label $l"; done
+        # shellcheck disable=SC2086
+        gh pr edit "$url" $flags >/dev/null
+        echo "labelled $url: $labels"
+    done
+}
+
+release() {
+    git fetch -q --tags --force origin
+    pr=$(merged_pr)
+    [ -n "$pr" ] || { echo "direct push (no merged pull request): no release"; exit 0; }
+    number=${pr%% *}
+    ref=${pr#* }
+    case "$ref" in
+        "$RELEASE_PREFIX"*) publish "$number" ;;
+        *) prepare "$number" ;;
+    esac
+}
+
+case "${1:-}" in
+    preflight) preflight ;;
+    release) release ;;
+    *) fail "usage: release.sh preflight|release" ;;
+esac
