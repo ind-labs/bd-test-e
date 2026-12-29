@@ -3,20 +3,27 @@ on:
   push:
     branches: [main]
   pull_request:
+
+env:
+  BLOOD_VERSION: 0.0.26
+  BLOOD_SHA256: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+  DRIP_VERSION: 0.1.0
+
 jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install Blood 0.0.26
+      - name: Install Blood
         run: |
-          curl -fsSL -o blood.tgz https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz
-          echo "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6  blood.tgz" | sha256sum -c
+          curl -fsSL -o blood.tgz "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  blood.tgz" | sha256sum -c
           mkdir -p "$HOME/.local/blood"
           tar -xzf blood.tgz -C "$HOME/.local/blood"
           echo "$HOME/.local/blood" >> "$GITHUB_PATH"
       - run: blood --version
       - run: blood test
+
   release:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -24,11 +31,42 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+    env:
+      HAS_DRIP_TOKEN: ${{ secrets.DRIP_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Tag the next version
+        id: tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: sh ci/release.sh
+
+      # sbt-trickle flow: publish this release, then open bump PRs downstream.
+      # Needs the DRIP_TOKEN secret (contents + pull requests read/write on the
+      # bd-test-* repos and bd-test-metadata); skipped when it is not configured.
+      - name: Install Blood and drip
+        if: steps.tag.outputs.tag != '' && env.HAS_DRIP_TOKEN == 'true'
+        run: |
+          curl -fsSL -o blood.tgz "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  blood.tgz" | sha256sum -c
+          mkdir -p "$HOME/.local/blood" "$HOME/.local/bin"
+          tar -xzf blood.tgz -C "$HOME/.local/blood"
+          echo "$HOME/.local/blood" >> "$GITHUB_PATH"
+          base="https://github.com/ind-labs/blood-drip-bin/releases/download/v$DRIP_VERSION"
+          curl -fsSL -O "$base/drip-$DRIP_VERSION-linux-x86_64"
+          curl -fsSL -O "$base/drip-$DRIP_VERSION-linux-x86_64.sha256"
+          sha256sum -c "drip-$DRIP_VERSION-linux-x86_64.sha256"
+          install -m 0755 "drip-$DRIP_VERSION-linux-x86_64" "$HOME/.local/bin/drip"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          rm -f blood.tgz "drip-$DRIP_VERSION-linux-x86_64" "drip-$DRIP_VERSION-linux-x86_64.sha256"
+      - name: drip update-self and propagate
+        if: steps.tag.outputs.tag != '' && env.HAS_DRIP_TOKEN == 'true'
+        env:
+          DRIP_TOKEN: ${{ secrets.DRIP_TOKEN }}
+        run: |
+          # drip.json and the metadata records use SSH urls; CI has no SSH key.
+          git config --global url."https://x-access-token:${DRIP_TOKEN}@github.com/".insteadOf "git@github.com:"
+          drip update-self
+          drip propagate

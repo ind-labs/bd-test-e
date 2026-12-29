@@ -55,3 +55,4 @@ fi
 git tag -a "v$next" -m "v$next"
 git push -q origin "v$next"
 echo "released v$next"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "tag=v$next" >> "$GITHUB_OUTPUT"; fi
