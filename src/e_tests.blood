@@ -1,0 +1,5 @@
+namespace bdtest.e
+
+test "render combines d and c" {
+    assert render(5) == "hello, e: [c] #5 c"
+}

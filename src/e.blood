@@ -1,0 +1,14 @@
+namespace bdtest.e
+
+/// "hello, e: [c] #<id> c": combines bdtest.d and bdtest.c (which builds on bdtest.a).
+pub fn render(id: u64) -> str {
+    "${bdtest.d.greet("e")}: ${bdtest.c.label(id)}"
+}
+
+/// Terminal application.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        std.sys.Stdio.eprintln(render(1))
+    }
+    0
+}

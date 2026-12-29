@@ -1,0 +1,5 @@
+{
+  "metadata": { "url": "git@github.com:ind-labs/bd-test-metadata.git", "branch": "main" },
+  "provider": { "type": "github", "token_env": "DRIP_TOKEN" },
+  "auto_merge": { "enabled": true, "predicate": "./ci/drip-predicate.sh", "facts": ["upstream_labels"] }
+}

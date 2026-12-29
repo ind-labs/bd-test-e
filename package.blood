@@ -1,0 +1,8 @@
+Package {
+    name: "bdtest.e"
+    version: "0.1.0"
+    toolchain: "0.0.26"
+    entry: "bdtest.e.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "bdtest.c", source: .Git { url: "https://github.com/ind-labs/bd-test-c.git", tag: "v0.1.0" } }, Dep { name: "bdtest.d", source: .Git { url: "https://github.com/ind-labs/bd-test-d.git", tag: "v0.1.0" } }]
+}
