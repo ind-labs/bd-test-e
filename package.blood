@@ -1,6 +1,6 @@
 Package {
     name: "bdtest.e"
-    version: "0.1.0"
+    version: "0.1.4"
     toolchain: "0.0.26"
     entry: "bdtest.e.main"
     caps: [.Stdio]
