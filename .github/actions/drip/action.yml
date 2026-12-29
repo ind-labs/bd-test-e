@@ -59,3 +59,5 @@ runs:
         echo "/etc/hosts:"; grep -v '^#' /etc/hosts || true
         echo "/etc/resolv.conf:"; grep -v '^#' /etc/resolv.conf || true
         resolvectl query api.github.com 2>/dev/null || true
+        echo "curl https://api.github.com/zen (connected ip, status):"
+        curl -s -o /dev/null -w "%{remote_ip} %{http_code}\n" --max-time 10 https://api.github.com/zen || echo "curl failed"
