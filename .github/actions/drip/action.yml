@@ -50,3 +50,12 @@ runs:
       run: |
         entry=$(sed -n 's/^    entry: "\(.*\)"$/\1/p' package.blood)
         blood build "$entry" -o .build/drip
+    # Diagnostics for drip-sng.10: api.github.com has resolved to 127.0.0.2 on some
+    # runners. Log what the runner's resolver answers, to compare with drip's errors.
+    - name: DNS diagnostics
+      shell: bash
+      run: |
+        echo "getent ahosts api.github.com:"; getent ahosts api.github.com || true
+        echo "/etc/hosts:"; grep -v '^#' /etc/hosts || true
+        echo "/etc/resolv.conf:"; grep -v '^#' /etc/resolv.conf || true
+        resolvectl query api.github.com 2>/dev/null || true
