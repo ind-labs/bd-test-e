@@ -8,7 +8,7 @@
     "token_env": "DRIP_TOKEN"
   },
   "dependencies": {
-    "bdtest.c": "0.1.3",
+    "bdtest.c": "0.1.4",
     "bdtest.d": "0.1.1"
   },
   "auto_merge": {
