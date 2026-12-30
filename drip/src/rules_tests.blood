@@ -27,3 +27,10 @@ test "predicate withholds auto-merge for major upstreams" {
         assert !drip.predicate.Predicate.allows(no)?
     }
 }
+
+test "major release PRs are never auto-merged" {
+    assert release_auto_merges(["revision"])
+    assert release_auto_merges(["feature", "revision"])
+    assert !release_auto_merges(["breaking", "revision"])
+    assert !release_auto_merges(["release"])
+}

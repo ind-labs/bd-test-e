@@ -11,10 +11,10 @@ Lock {
     LockedDep {
       name: "drip"
       url: "https://github.com/ind-labs/blood-drip.git"
-      version: "0.2.1"
-      ref: "refs/tags/v0.2.1"
-      commit: "c5e5dbbd4741de12742fe2a366b421c6976f8031"
-      hash: "blake3:4b8f4d08ffee1102f736bc080db5f40328888ff2707bf34c818bc93c6de61db8"
+      version: "0.2.2"
+      ref: "refs/tags/v0.2.2"
+      commit: "ace2c511ba0b8590e5cb53dff1b69aa26ae4a8d5"
+      hash: "blake3:e379ca5e0ea32a7af5810214dac38c1649b1c4c95a2e3a9aeee30a64d305806b"
       path: "pkg/drip"
       deps: ["http", "mermaid"]
       caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
