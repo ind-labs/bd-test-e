@@ -3,18 +3,18 @@ Lock {
     LockedDep {
       name: "bdtest.a"
       url: "https://github.com/ind-labs/bd-test-a.git"
-      version: "0.2.2"
-      ref: "refs/tags/v0.2.2"
-      commit: "58dc26d9e43fbd0f5193a4de137941e399ead91d"
-      hash: "blake3:e151db62321be50ebcf796c649cbb5535c1f0a2a9299fcbd5ac796a4cd6bb69e"
+      version: "1.0.0"
+      ref: "refs/tags/v1.0.0"
+      commit: "783a0a8e074276ee0d239756ec94bb9739a27452"
+      hash: "blake3:e02b0f5a89c0f4b27a2d7e2b011c82ea247a3e5defbcad6ad0e15e95794e9919"
     }
     LockedDep {
       name: "bdtest.c"
       url: "https://github.com/ind-labs/bd-test-c.git"
-      version: "0.1.4"
-      ref: "refs/tags/v0.1.4"
-      commit: "59b10ecea28a047147a6df007bb886ecf8f2c94d"
-      hash: "blake3:14fd5e46411b6acc047addfe084b4df2f4f27f44e4c51cfa8aa4d2215005e044"
+      version: "1.0.0"
+      ref: "refs/tags/v1.0.0"
+      commit: "fa07c7af2769182cb1f24cc97b04efee7a07c324"
+      hash: "blake3:03609ff7a8a039f722538b8a9154042832b10322af987d34e38f41a060c33372"
       deps: ["bdtest.a"]
     }
     LockedDep {
