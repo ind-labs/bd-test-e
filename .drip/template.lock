@@ -1,7 +1,7 @@
 {
   "url": "https://github.com/ind-labs/bd-test-ci-template.git",
-  "ref": "v1.3.0",
-  "commit": "2d88faa7393a9f60616dc5987d67e7da95a22b21",
+  "ref": "v1.4.0",
+  "commit": "931e59cfa01e1ece54ee0a26beccecd840744571",
   "files": [
     "drip/package.blood",
     "drip/src/main.blood",

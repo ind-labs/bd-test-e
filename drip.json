@@ -20,6 +20,6 @@
   },
   "template": {
     "url": "https://github.com/ind-labs/bd-test-ci-template.git",
-    "ref": "v1.3.0"
+    "ref": "v1.4.0"
   }
 }

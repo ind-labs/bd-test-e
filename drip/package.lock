@@ -1,22 +1,24 @@
 Lock {
   deps: [
     LockedDep {
-      name: "color"
-      url: "https://github.com/anomalyco/blood.git"
-      version: "0.1.0"
-      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
-      hash: "blake3:484063e81d436a451d6068e93f7bda269d90cb1a928fab6ea83a7bfb465809d5"
-      path: "pkg/color"
-    }
-    LockedDep {
       name: "drip"
       url: "https://github.com/ind-labs/blood-drip.git"
-      version: "0.4.0"
-      ref: "refs/tags/v0.4.0"
-      commit: "7e843a63bba910895aac034da819a3bcca6914be"
-      hash: "blake3:5b0ed778f441cb9cf9c1854d46893f94ee620eef1fdb301f430af12e99988c64"
+      version: "0.5.0"
+      ref: "refs/tags/v0.5.0"
+      commit: "4656c4a675ab08b58f2715124a33cf5d654bb98d"
+      hash: "blake3:f6fde34b6dc59917af389216388d8996c1d469b389a63a394656bb46fbb3bbb7"
       path: "pkg/drip"
-      deps: ["http", "mermaid"]
+      caps: [.Env, .Fs, .Process, .Scheduler, .Stdio]
+    }
+    LockedDep {
+      name: "drip.github"
+      url: "https://github.com/ind-labs/blood-drip.git"
+      version: "0.5.0"
+      ref: "refs/tags/v0.5.0"
+      commit: "4656c4a675ab08b58f2715124a33cf5d654bb98d"
+      hash: "blake3:711cb466b2e8b91fa65b05e8a7e4af5f07989a045e17f5029c9e2f5eb3ba377f"
+      path: "pkg/drip-github"
+      deps: ["drip", "http"]
       caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     }
     LockedDep {
@@ -37,16 +39,6 @@ Lock {
       path: "pkg/http"
       deps: ["html", "schedule", "tls", "tls.io"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
-    }
-    LockedDep {
-      name: "mermaid"
-      url: "https://github.com/anomalyco/blood.git"
-      version: "0.1.0"
-      ref: "refs/tags/v0.0.26"
-      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
-      hash: "blake3:091813d0b54ee8487ab4e7920fa4489b51c8da11933f6170dc8fb123549c6f74"
-      path: "pkg/mermaid"
-      deps: ["color", "xml"]
     }
     LockedDep {
       name: "schedule"
@@ -75,14 +67,6 @@ Lock {
       path: "pkg/tls/io"
       deps: ["tls"]
       caps: [.Fs, .Net]
-    }
-    LockedDep {
-      name: "xml"
-      url: "https://github.com/anomalyco/blood.git"
-      version: "0.1.0"
-      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
-      hash: "blake3:b1a22b60ebab85d81a0691da2313296e69537cde098d7d4342fa91a909dcf27c"
-      path: "pkg/xml"
     }
   ]
 }
